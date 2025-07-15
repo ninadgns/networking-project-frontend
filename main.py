@@ -1,0 +1,324 @@
+"""
+PyQt5 File Transfer Client - Main Application with all tabs
+"""
+
+import sys
+import os
+import time
+from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget, QVBoxLayout, QWidget, QMessageBox, QFileDialog
+from PyQt5.QtGui import QFont
+from PyQt5.QtCore import QTimer
+
+from client.file_server_client import FileServerClient
+from auth.auth_service import AuthService
+from threads.file_transfer_thread import FileTransferThread
+from ui.styles import APP_STYLES
+from ui.auth_tab import AuthTab
+from ui.connection_tab import ConnectionTab
+from ui.files_tab import FilesTab
+from ui.logs_tab import LogsTab
+
+class FileTransferApp(QMainWindow):
+    """Main application window with all tabs"""
+    
+    def __init__(self):
+        super().__init__()
+        self.client = FileServerClient()
+        self.auth_service = AuthService()
+        self.transfer_thread = None
+        self.init_ui()
+        self.connect_signals()
+        
+    def init_ui(self):
+        """Initialize the user interface"""
+        self.setWindowTitle("File Transfer Client")
+        self.setGeometry(100, 100, 1000, 750)
+        self.setStyleSheet(APP_STYLES)
+        
+        # Create central widget and main layout
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        main_layout = QVBoxLayout(central_widget)
+        
+        # Create tab widget
+        self.tabs = QTabWidget()
+        main_layout.addWidget(self.tabs)
+        
+        # Create tabs
+        self.auth_tab = AuthTab()
+        self.connection_tab = ConnectionTab()
+        self.files_tab = FilesTab()
+        self.logs_tab = LogsTab()
+        
+        self.tabs.addTab(self.auth_tab, "Authentication")
+        self.tabs.addTab(self.connection_tab, "Connection")
+        self.tabs.addTab(self.files_tab, "Files")
+        self.tabs.addTab(self.logs_tab, "Logs")
+        
+        # Initially disable connection and files tabs
+        self.tabs.setTabEnabled(1, False)  # Connection
+        self.tabs.setTabEnabled(2, False)  # Files
+        
+    def connect_signals(self):
+        """Connect signals from UI components"""
+        # Auth tab signals
+        self.auth_tab.registration_requested.connect(self.handle_registration)
+        self.auth_tab.login_requested.connect(self.handle_login)
+        self.auth_tab.logout_requested.connect(self.handle_logout)
+        
+        # Connection tab signals
+        self.connection_tab.connect_btn.clicked.connect(self.handle_connection)
+        
+        # Files tab signals
+        self.files_tab.upload_requested.connect(self.handle_file_upload)
+        self.files_tab.download_requested.connect(self.handle_file_download)
+        self.files_tab.refresh_requested.connect(self.handle_files_refresh)
+        
+        # Logs tab signals
+        self.logs_tab.export_logs_requested.connect(self.handle_export_logs)
+    
+    def handle_registration(self, username: str, email: str, password: str, confirm_password: str):
+        """Handle user registration with loading animation"""
+        # Validation
+        if not username or not email or not password:
+            self.auth_tab.set_registration_loading(False)
+            self.logs_tab.log_warning("Registration validation failed: Empty fields")
+            QMessageBox.warning(self, "Registration", "Please fill in all fields")
+            return
+            
+        if password != confirm_password:
+            self.auth_tab.set_registration_loading(False)
+            self.logs_tab.log_warning("Registration validation failed: Password mismatch")
+            QMessageBox.warning(self, "Registration", "Passwords do not match")
+            return
+            
+        if len(password) < 6:
+            self.auth_tab.set_registration_loading(False)
+            self.logs_tab.log_warning("Registration validation failed: Password too short")
+            QMessageBox.warning(self, "Registration", "Password must be at least 6 characters")
+            return
+        
+        self.logs_tab.log_info(f"Attempting registration for user: {username} ({email})")
+        
+        # Use QTimer to simulate async operation and show loading
+        QTimer.singleShot(100, lambda: self._perform_registration(username, email, password))
+    
+    def _perform_registration(self, username: str, email: str, password: str):
+        """Perform the actual registration"""
+        success, message = self.auth_service.register(username, email, password)
+        
+        # Stop loading animation
+        self.auth_tab.set_registration_loading(False)
+        
+        # Log the result
+        self.logs_tab.log_registration(username, email, success)
+        
+        if success:
+            QMessageBox.information(self, "Registration Successful", 
+                                  f"Account created successfully!\n\nUsername: {username}\nEmail: {email}")
+            self.auth_tab.clear_registration_fields()
+            self.auth_tab.set_login_email(email)
+        else:
+            QMessageBox.critical(self, "Registration Failed", message)
+    
+    def handle_login(self, email: str, password: str):
+        """Handle user login with loading animation"""
+        if not email or not password:
+            self.auth_tab.set_login_loading(False)
+            self.logs_tab.log_warning("Login validation failed: Empty fields")
+            QMessageBox.warning(self, "Login", "Please enter email and password")
+            return
+        
+        self.logs_tab.log_info(f"Attempting login for user: {email}")
+        
+        # Use QTimer to simulate async operation and show loading
+        QTimer.singleShot(100, lambda: self._perform_login(email, password))
+    
+    def _perform_login(self, email: str, password: str):
+        """Perform the actual login"""
+        success, message = self.auth_service.login(email, password)
+        
+        # Stop loading animation
+        self.auth_tab.set_login_loading(False)
+        
+        # Log the result
+        self.logs_tab.log_auth_attempt(email, success)
+        
+        if success:
+            self.auth_tab.update_auth_status(True, email)
+            self.connection_tab.set_token_display(self.auth_service.get_token())
+            self.tabs.setTabEnabled(1, True)
+            self.tabs.setCurrentIndex(1)
+            QMessageBox.information(self, "Login Successful", f"Welcome back!\n\nLogged in as: {email}")
+        else:
+            self.auth_tab.handle_auth_error()
+            QMessageBox.critical(self, "Login Failed", message)
+    
+    def handle_logout(self):
+        """Handle user logout"""
+        user_email = self.auth_service.get_current_user()
+        self.logs_tab.log_info(f"User logged out: {user_email}")
+        
+        self.auth_service.logout()
+        self.auth_tab.update_auth_status(False)
+        self.connection_tab.clear_token_display()
+        self.tabs.setTabEnabled(1, False)
+        self.tabs.setTabEnabled(2, False)
+        
+        if self.client.socket:
+            self.client.disconnect()
+            self.connection_tab.update_connection_status(False)
+        
+        self.tabs.setCurrentIndex(0)
+        QMessageBox.information(self, "Logout", "You have been logged out successfully")
+    
+    def handle_connection(self):
+        """Handle socket server connection/disconnection"""
+        if not self.client.socket:
+            self.connect_to_server()
+        else:
+            self.disconnect_from_server()
+    
+    def connect_to_server(self):
+        """Connect to the socket server"""
+        if not self.auth_service.is_authenticated():
+            self.logs_tab.log_warning("Connection attempt without authentication")
+            QMessageBox.warning(self, "Connection", "Please login first to get authentication token")
+            return
+        
+        host, port = self.connection_tab.get_connection_details()
+        self.client.host = host
+        self.client.port = port
+        
+        self.logs_tab.log_info(f"Attempting connection to {host}:{port}")
+        
+        if self.client.connect():
+            success, message = self.client.authenticate(self.auth_service.get_token())
+            
+            if success:
+                self.connection_tab.update_connection_status(True, "Connected & Authenticated")
+                self.tabs.setTabEnabled(2, True)  # Enable files tab
+                self.logs_tab.log_connection(host, port, True)
+                QMessageBox.information(self, "Success", "Connected and authenticated successfully")
+            else:
+                self.client.disconnect()
+                self.connection_tab.update_connection_status(False, "Authentication failed")
+                self.logs_tab.log_error(f"Socket authentication failed: {message}")
+                QMessageBox.critical(self, "Authentication Error", 
+                                   f"Socket server authentication failed:\n{message}")
+        else:
+            self.logs_tab.log_connection(host, port, False)
+            QMessageBox.critical(self, "Connection Error", "Failed to connect to socket server")
+    
+    def disconnect_from_server(self):
+        """Disconnect from the socket server"""
+        self.logs_tab.log_info("Disconnecting from server")
+        self.client.disconnect()
+        self.connection_tab.update_connection_status(False)
+        self.tabs.setTabEnabled(2, False)  # Disable files tab
+    
+    def handle_file_upload(self, file_path: str):
+        """Handle file upload"""
+        if not self.client.socket or not self.client.authenticated:
+            self.files_tab.set_upload_loading(False)
+            self.logs_tab.log_error("Upload attempt without connection")
+            QMessageBox.warning(self, "Upload Error", "Please connect to server first")
+            return
+        
+        filename = os.path.basename(file_path)
+        self.logs_tab.log_info(f"Starting upload: {filename}")
+        
+        # Create transfer thread
+        self.transfer_thread = FileTransferThread(self.client, 'upload', file_path=file_path)
+        self.transfer_thread.progress_updated.connect(self.files_tab.update_transfer_progress)
+        self.transfer_thread.transfer_completed.connect(self.on_transfer_completed)
+        self.transfer_thread.start()
+    
+    def handle_file_download(self, filename: str, save_path: str):
+        """Handle file download"""
+        if not self.client.socket or not self.client.authenticated:
+            self.files_tab.set_download_loading(False)
+            self.logs_tab.log_error("Download attempt without connection")
+            QMessageBox.warning(self, "Download Error", "Please connect to server first")
+            return
+        
+        self.logs_tab.log_info(f"Starting download: {filename}")
+        
+        # Create transfer thread
+        self.transfer_thread = FileTransferThread(self.client, 'download', 
+                                                filename=filename, save_path=save_path)
+        self.transfer_thread.progress_updated.connect(self.files_tab.update_transfer_progress)
+        self.transfer_thread.transfer_completed.connect(self.on_transfer_completed)
+        self.transfer_thread.start()
+    
+    def handle_files_refresh(self):
+        """Handle files list refresh"""
+        if not self.client.socket or not self.client.authenticated:
+            self.files_tab.set_refresh_loading(False)
+            self.logs_tab.log_error("Files refresh attempt without connection")
+            QMessageBox.warning(self, "Refresh Error", "Please connect to server first")
+            return
+        
+        self.logs_tab.log_info("Refreshing files list")
+        
+        success, files, message = self.client.list_files()
+        if success:
+            self.files_tab.update_files_list(files)
+            self.logs_tab.log_info(f"Files list refreshed: {len(files)} files found")
+        else:
+            self.files_tab.set_refresh_loading(False)
+            self.logs_tab.log_error(f"Files refresh failed: {message}")
+            QMessageBox.critical(self, "Refresh Error", f"Failed to refresh files list:\n{message}")
+    
+    def on_transfer_completed(self, success: bool, message: str):
+        """Handle transfer completion"""
+        if success:
+            self.files_tab.handle_transfer_success(message)
+            if "upload" in message.lower():
+                self.logs_tab.log_file_operation("upload", "file", True, message)
+            else:
+                self.logs_tab.log_file_operation("download", "file", True, message)
+        else:
+            self.files_tab.handle_transfer_error(message)
+            operation = "upload" if "upload" in message.lower() else "download"
+            self.logs_tab.log_file_operation(operation, "file", False, message)
+    
+    def handle_export_logs(self):
+        """Handle logs export"""
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Logs",
+            f"file_transfer_logs_{QTimer().remainingTime()}.txt",
+            "Text Files (*.txt);;All Files (*)"
+        )
+        
+        if file_path:
+            try:
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    f.write(self.logs_tab.get_logs_text())
+                self.logs_tab.log_info(f"Logs exported to: {file_path}")
+                QMessageBox.information(self, "Export Successful", f"Logs exported to:\n{file_path}")
+            except Exception as e:
+                self.logs_tab.log_error(f"Failed to export logs: {str(e)}")
+                QMessageBox.critical(self, "Export Error", f"Failed to export logs:\n{str(e)}")
+    
+    def closeEvent(self, event):
+        """Handle application close"""
+        self.logs_tab.log_info("Application closing")
+        if self.client.socket:
+            self.client.disconnect()
+        event.accept()
+
+def main():
+    """Main function"""
+    app = QApplication(sys.argv)
+    app.setApplicationName("File Transfer Client")
+    app.setApplicationVersion("1.0")
+    
+    window = FileTransferApp()
+    window.show()
+    
+    sys.exit(app.exec_())
+
+if __name__ == "__main__":
+    main()
