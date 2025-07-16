@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QFormLayout, QGroupBox,
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 from .loading_spinner import LoadingSpinner
+from config import AppConfig 
 
 class ConnectionTab(QWidget):
     """Connection tab widget with modern design"""
@@ -106,8 +107,9 @@ class ConnectionTab(QWidget):
         conn_layout = QFormLayout(conn_group)
         conn_layout.setSpacing(20)
         
-        # Host input
-        self.host_input = QLineEdit("localhost")
+        # Host input - use centralized config for default
+        default_host, default_port = AppConfig.get_socket_config()
+        self.host_input = QLineEdit(default_host)
         self.host_input.setPlaceholderText("Enter server hostname or IP address")
         self.host_input.setMinimumHeight(40)
         self.host_input.setStyleSheet("""
@@ -124,8 +126,8 @@ class ConnectionTab(QWidget):
         """)
         conn_layout.addRow("Host:", self.host_input)
         
-        # Port input
-        self.port_input = QLineEdit("8889")
+        # Port input - use centralized config for default
+        self.port_input = QLineEdit(str(default_port))
         self.port_input.setPlaceholderText("Enter port number")
         self.port_input.setMinimumHeight(40)
         self.port_input.setStyleSheet("""

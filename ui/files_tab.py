@@ -477,33 +477,59 @@ class FilesTab(QWidget):
         status_layout = QHBoxLayout()
         
         self.operation_label = QLabel("No active transfers")
-        self.operation_label.setStyleSheet("color: #6c757d; font-weight: 500;")
+        self.operation_label.setStyleSheet("color: #6c757d; font-weight: 500; font-size: 14px;")
         status_layout.addWidget(self.operation_label)
         status_layout.addStretch()
         
+        # Add percentage label
+        self.percentage_label = QLabel("0%")
+        self.percentage_label.setStyleSheet("color: #007bff; font-weight: 600; font-size: 14px;")
+        self.percentage_label.hide()
+        status_layout.addWidget(self.percentage_label)
+        
         progress_layout.addLayout(status_layout)
         
-        # Progress bar
+        # Progress bar with modern styling
         self.transfer_progress = QProgressBar()
         self.transfer_progress.setRange(0, 100)
         self.transfer_progress.setValue(0)
         self.transfer_progress.hide()
+        self.transfer_progress.setTextVisible(False)  # Hide default text to use custom label
+        self.transfer_progress.setFixedHeight(32)
         self.transfer_progress.setStyleSheet("""
             QProgressBar {
                 border: none;
-                border-radius: 8px;
-                background-color: #e9ecef;
+                border-radius: 16px;
+                background-color: #f1f3f4;
                 text-align: center;
-                font-weight: 500;
-                height: 24px;
+                font-weight: 600;
+                font-size: 12px;
+                color: white;
             }
             QProgressBar::chunk {
-                border-radius: 8px;
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #007bff, stop:1 #0056b3);
+                border-radius: 16px;
+                background-color: #007bff;
+                box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
         """)
         progress_layout.addWidget(self.transfer_progress)
+        
+        # Speed and ETA info
+        info_layout = QHBoxLayout()
+        
+        self.speed_label = QLabel("")
+        self.speed_label.setStyleSheet("color: #5f6368; font-size: 12px; font-weight: 500;")
+        self.speed_label.hide()
+        info_layout.addWidget(self.speed_label)
+        
+        info_layout.addStretch()
+        
+        self.eta_label = QLabel("")
+        self.eta_label.setStyleSheet("color: #5f6368; font-size: 12px; font-weight: 500;")
+        self.eta_label.hide()
+        info_layout.addWidget(self.eta_label)
+        
+        progress_layout.addLayout(info_layout)
         
         parent_layout.addWidget(progress_card)
 
@@ -644,39 +670,55 @@ class FilesTab(QWidget):
 
     # ... rest of existing methods remain the same ...
     def set_upload_loading(self, loading=True):
-        """Set upload loading state"""
+        """Set upload loading state with enhanced progress"""
         if loading:
             self.upload_btn.setText("⬆️ Uploading...")
             self.upload_btn.setEnabled(False)
             self.select_file_btn.setEnabled(False)
             self.upload_spinner.start()
-            self.operation_label.setText("Uploading file...")
+            self.operation_label.setText("🔄 Uploading file...")
             self.transfer_progress.show()
+            self.percentage_label.show()
+            self.speed_label.show()
+            self.eta_label.show()
+            self.speed_label.setText("🚀 Calculating speed...")
+            self.eta_label.setText("⏱️ Estimating time...")
         else:
             self.upload_btn.setText("⬆️ Upload")
             self.upload_btn.setEnabled(self._has_selected_file())
             self.select_file_btn.setEnabled(True)
             self.upload_spinner.stop()
-            self.operation_label.setText("No active transfers")
+            self.operation_label.setText("✅ Upload completed")
             self.transfer_progress.hide()
+            self.percentage_label.hide()
+            self.speed_label.hide()
+            self.eta_label.hide()
             self.transfer_progress.setValue(0)
 
     def set_download_loading(self, loading=True):
-        """Set download loading state"""
+        """Set download loading state with enhanced progress"""
         if loading:
             self.download_btn.setText("💾 Downloading...")
             self.download_btn.setEnabled(False)
             self.refresh_btn.setEnabled(False)
             self.download_spinner.start()
-            self.operation_label.setText("Downloading file...")
+            self.operation_label.setText("🔄 Downloading file...")
             self.transfer_progress.show()
+            self.percentage_label.show()
+            self.speed_label.show()
+            self.eta_label.show()
+            self.speed_label.setText("🚀 Calculating speed...")
+            self.eta_label.setText("⏱️ Estimating time...")
         else:
             self.download_btn.setText("💾 Download Selected")
             self.download_btn.setEnabled(any(item.is_selected for item in self.file_items))
             self.refresh_btn.setEnabled(True)
             self.download_spinner.stop()
-            self.operation_label.setText("No active transfers")
+            self.operation_label.setText("✅ Download completed")
             self.transfer_progress.hide()
+            self.percentage_label.hide()
+            self.speed_label.hide()
+            self.eta_label.hide()
             self.transfer_progress.setValue(0)
 
     def set_refresh_loading(self, loading=True):
@@ -691,8 +733,27 @@ class FilesTab(QWidget):
             self.refresh_spinner.stop()
 
     def update_transfer_progress(self, progress):
-        """Update transfer progress"""
+        """Update transfer progress with single color"""
         self.transfer_progress.setValue(progress)
+        self.percentage_label.setText(f"{progress}%")
+        
+        # Keep the same styling without gradient changes
+        self.transfer_progress.setStyleSheet("""
+            QProgressBar {
+                border: none;
+                border-radius: 16px;
+                background-color: #f1f3f4;
+                text-align: center;
+                font-weight: 600;
+                font-size: 12px;
+                color: white;
+            }
+            QProgressBar::chunk {
+                border-radius: 16px;
+                background-color: #007bff;
+                box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            }
+        """)
 
     def handle_transfer_error(self, error_message):
         """Handle transfer errors"""

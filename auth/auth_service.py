@@ -8,11 +8,14 @@ import os
 from typing import Tuple, Optional
 from pathlib import Path
 
+from config import AppConfig 
+
 class AuthService:
     """Service for handling authentication with the FastAPI server"""
     
-    def __init__(self, api_base_url: str = "http://localhost:8000"):
-        self.api_base_url = api_base_url
+    def __init__(self, api_base_url: str = None):
+        # Use centralized config if no URL provided
+        self.api_base_url = api_base_url or AppConfig.get_api_url()
         self.access_token: Optional[str] = None
         self.current_user: Optional[str] = None
         self.token_file = Path.home() / ".file_transfer_client" / "auth_token.json"

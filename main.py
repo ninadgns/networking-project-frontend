@@ -6,7 +6,7 @@ import sys
 import os
 import time
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget, QVBoxLayout, QWidget, QMessageBox, QFileDialog
-from PyQt5.QtGui import QFont
+from PyQt5.QtGui import QFont, QIcon
 from PyQt5.QtCore import QTimer, pyqtSignal
 
 from client.file_server_client import FileServerClient
@@ -17,12 +17,14 @@ from ui.auth_tab import AuthTab
 from ui.connection_tab import ConnectionTab
 from ui.files_tab import FilesTab
 from ui.logs_tab import LogsTab
+from config import AppConfig 
 
 class FileTransferApp(QMainWindow):
     """Main application window with all tabs"""
     
     def __init__(self):
         super().__init__()
+        # Use centralized config
         self.client = FileServerClient()
         self.auth_service = AuthService()
         self.transfer_thread = None
@@ -34,9 +36,12 @@ class FileTransferApp(QMainWindow):
         
     def init_ui(self):
         """Initialize the user interface"""
-        self.setWindowTitle("File Transfer Client")
-        self.setGeometry(50, 50, 1000, 750)
+        self.setWindowTitle(f"{AppConfig.APP_NAME} - Your Digital Locker")
+        self.setGeometry(50, 50, AppConfig.DEFAULT_WINDOW_WIDTH, AppConfig.DEFAULT_WINDOW_HEIGHT)
         self.setStyleSheet(APP_STYLES)
+        
+        # Set application icon
+        self.set_window_icon()
         
         # Create central widget and main layout
         central_widget = QWidget()
@@ -119,11 +124,12 @@ class FileTransferApp(QMainWindow):
                               "Failed to connect to socket server.\n\nPlease check server status and try connecting manually.")
         
     def connect_signals(self):
-        """Connect signals from UI components"""
+        """Connect all signal handlers"""
         # Auth tab signals
         self.auth_tab.registration_requested.connect(self.handle_registration)
         self.auth_tab.login_requested.connect(self.handle_login)
         self.auth_tab.logout_requested.connect(self.handle_logout)
+        self.auth_tab.api_host_changed.connect(self.handle_api_host_change)  # New signal
         
         # Connection tab signals
         self.connection_tab.connection_requested.connect(self.handle_connection_request)
@@ -136,10 +142,24 @@ class FileTransferApp(QMainWindow):
         
         # Logs tab signals
         self.logs_tab.export_logs_requested.connect(self.handle_export_logs)
-        
-        # Tab change signal - auto-refresh files when switching to files tab
-        self.tabs.currentChanged.connect(self.on_tab_changed)
-
+    
+    def handle_api_host_change(self, new_host: str):
+        """Handle API host configuration change"""
+        try:
+            # Update the auth service with new API URL
+            self.auth_service.api_base_url = AppConfig.get_api_url()
+            
+            # Log the change
+            self.logs_tab.log_info(f"API host changed to: {new_host}")
+            self.logs_tab.log_info(f"New API URL: {AppConfig.get_api_url()}")
+            
+            # If user was authenticated, they might need to re-authenticate
+            if self.auth_service.is_authenticated():
+                self.logs_tab.log_warning("API host changed. You may need to re-authenticate.")
+                
+        except Exception as e:
+            self.logs_tab.log_error(f"Error updating API host: {str(e)}")
+    
     def on_tab_changed(self, index):
         """Handle tab change - auto-refresh files list when files tab is activated"""
         # Check if we switched to files tab (index 2) and we're connected
@@ -380,11 +400,77 @@ class FileTransferApp(QMainWindow):
             self.client.disconnect()
         event.accept()
 
+    def set_window_icon(self):
+        """Set the window icon"""
+        # Try to load icon from different possible locations
+        icon_paths = [
+            "assets/icons/app_icon.png",
+            "assets/app_icon.png", 
+            "icons/app_icon.png",
+            "app_icon.png",
+            "assets/icons/locker.png",
+            "assets/locker.png"
+        ]
+        
+        icon_set = False
+        for icon_path in icon_paths:
+            if os.path.exists(icon_path):
+                try:
+                    icon = QIcon(icon_path)
+                    if not icon.isNull():
+                        self.setWindowIcon(icon)
+                        icon_set = True
+                        print(f"Icon loaded from: {icon_path}")
+                        break
+                except Exception as e:
+                    print(f"Failed to load icon from {icon_path}: {e}")
+        
+        if not icon_set:
+            # Create a simple text-based icon as fallback
+            self.create_fallback_icon()
+    
+    def create_fallback_icon(self):
+        """Create a simple fallback icon using text"""
+        from PyQt5.QtGui import QPixmap, QPainter, QFont
+        from PyQt5.QtCore import Qt
+        
+        # Create a 32x32 pixmap
+        pixmap = QPixmap(32, 32)
+        pixmap.fill(Qt.transparent)
+        
+        # Paint a simple "S" for app_icon
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        
+        # Draw background circle
+        painter.setBrush(Qt.blue)
+        painter.setPen(Qt.NoPen)
+        painter.drawEllipse(2, 2, 28, 28)
+        
+        # Draw "S" text
+        painter.setPen(Qt.white)
+        font = QFont()
+        font.setPointSize(16)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.drawText(pixmap.rect(), Qt.AlignCenter, "S")
+        
+        painter.end()
+        
+        # Set the icon
+        icon = QIcon(pixmap)
+        self.setWindowIcon(icon)
+        print("Using fallback text icon")
+
 def main():
     """Main function"""
     app = QApplication(sys.argv)
-    app.setApplicationName("File Transfer Client")
-    app.setApplicationVersion("1.0")
+    app.setApplicationName(AppConfig.APP_NAME)
+    app.setApplicationVersion(AppConfig.APP_VERSION)
+    
+    # Set application icon for taskbar
+    if os.path.exists("assets/icons/app_icon.png"):
+        app.setWindowIcon(QIcon("assets/icons/app_icon.png"))
     
     window = FileTransferApp()
     window.show()

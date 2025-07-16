@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QFormLayout, QGroupBox,
 from PyQt5.QtCore import pyqtSignal, QTimer, Qt
 from PyQt5.QtGui import QFont, QPixmap
 from .loading_spinner import LoadingSpinner
+from config import AppConfig
 
 class AuthTab(QWidget):
     """Authentication tab widget with landing page design"""
@@ -15,6 +16,7 @@ class AuthTab(QWidget):
     registration_requested = pyqtSignal(str, str, str, str)
     login_requested = pyqtSignal(str, str)
     logout_requested = pyqtSignal()
+    api_host_changed = pyqtSignal(str)  # New signal for API host changes
     
     def __init__(self):
         super().__init__()
@@ -55,8 +57,8 @@ class AuthTab(QWidget):
         """Create the landing/welcome page"""
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setAlignment(Qt.AlignCenter)
-        layout.setSpacing(30)
+        layout.setAlignment(Qt.AlignTop)
+        layout.setSpacing(20)
         
         # Welcome section
         welcome_frame = QFrame()
@@ -74,18 +76,18 @@ class AuthTab(QWidget):
         welcome_layout.setAlignment(Qt.AlignCenter)
         welcome_layout.setSpacing(20)
         
-        # App title
-        title_label = QLabel("File Transfer Client")
+        # App title - Updated with SecureFile branding
+        title_label = QLabel("SecureFile")
         title_font = QFont()
-        title_font.setPointSize(24)
+        title_font.setPointSize(28)
         title_font.setBold(True)
         title_label.setFont(title_font)
         title_label.setAlignment(Qt.AlignCenter)
         title_label.setStyleSheet("color: #2c3e50; margin: 10px;")
         welcome_layout.addWidget(title_label)
         
-        # Subtitle
-        subtitle_label = QLabel("Secure file sharing made simple")
+        # Subtitle - Updated with locker reference
+        subtitle_label = QLabel("Your Digital Locker • Secure File Transfer")
         subtitle_font = QFont()
         subtitle_font.setPointSize(14)
         subtitle_label.setFont(subtitle_font)
@@ -94,6 +96,86 @@ class AuthTab(QWidget):
         welcome_layout.addWidget(subtitle_label)
         
         layout.addWidget(welcome_frame)
+        
+        # Server Configuration section
+        config_group = QGroupBox("Server Configuration")
+        config_group.setStyleSheet("""
+            QGroupBox {
+                font-size: 14px;
+                font-weight: bold;
+                margin-top: 10px;
+                padding-top: 15px;
+                border: 2px solid #bdc3c7;
+                border-radius: 8px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px 0 5px;
+                color: #2c3e50;
+            }
+        """)
+        config_layout = QFormLayout(config_group)
+        config_layout.setSpacing(15)
+        
+        # API Host input
+        self.api_host_input = QLineEdit()
+        self.api_host_input.setText(AppConfig.API_HOST)
+        self.api_host_input.setPlaceholderText("Enter API server hostname or IP")
+        self.api_host_input.setMinimumHeight(35)
+        self.api_host_input.setStyleSheet("""
+            QLineEdit {
+                border: 2px solid #bdc3c7;
+                border-radius: 6px;
+                padding: 8px 12px;
+                font-size: 13px;
+                background-color: white;
+            }
+            QLineEdit:focus {
+                border-color: #3498db;
+                outline: none;
+            }
+        """)
+        # Connect to update API config when changed
+        self.api_host_input.textChanged.connect(self.on_api_host_changed)
+        config_layout.addRow("API Host:", self.api_host_input)
+        
+        # API Port input
+        self.api_port_input = QLineEdit()
+        self.api_port_input.setText(AppConfig.API_PORT)
+        self.api_port_input.setPlaceholderText("Enter API server port")
+        self.api_port_input.setMinimumHeight(35)
+        self.api_port_input.setStyleSheet("""
+            QLineEdit {
+                border: 2px solid #bdc3c7;
+                border-radius: 6px;
+                padding: 8px 12px;
+                font-size: 13px;
+                background-color: white;
+            }
+            QLineEdit:focus {
+                border-color: #3498db;
+                outline: none;
+            }
+        """)
+        # Connect to update API config when changed
+        self.api_port_input.textChanged.connect(self.on_api_port_changed)
+        config_layout.addRow("API Port:", self.api_port_input)
+        
+        # Current API URL display
+        self.api_url_label = QLabel(f"API URL: {AppConfig.get_api_url()}")
+        self.api_url_label.setStyleSheet("""
+            QLabel {
+                color: #7f8c8d;
+                font-size: 12px;
+                padding: 5px;
+                background-color: #ecf0f1;
+                border-radius: 4px;
+            }
+        """)
+        config_layout.addRow("Current URL:", self.api_url_label)
+        
+        layout.addWidget(config_group)
         
         # Action buttons section
         actions_frame = QFrame()
@@ -152,6 +234,38 @@ class AuthTab(QWidget):
         
         return page
     
+    def on_api_host_changed(self, text):
+        """Handle API host input change"""
+        # Update the AppConfig
+        AppConfig.API_HOST = text.strip() or 'localhost'
+        self.update_api_url_display()
+        # Emit signal to notify other components
+        self.api_host_changed.emit(AppConfig.API_HOST)
+    
+    def on_api_port_changed(self, text):
+        """Handle API port input change"""
+        # Update the AppConfig
+        try:
+            port = int(text.strip()) if text.strip().isdigit() else 8000
+            AppConfig.API_PORT = str(port)
+        except ValueError:
+            AppConfig.API_PORT = '8000'
+        self.update_api_url_display()
+    
+    def update_api_url_display(self):
+        """Update the API URL display label"""
+        # Rebuild the API_BASE_URL
+        AppConfig.API_BASE_URL = f"http://{AppConfig.API_HOST}:{AppConfig.API_PORT}"
+        self.api_url_label.setText(f"API URL: {AppConfig.get_api_url()}")
+    
+    def get_current_api_config(self):
+        """Get current API configuration"""
+        return {
+            'host': self.api_host_input.text().strip() or 'localhost',
+            'port': self.api_port_input.text().strip() or '8000',
+            'url': AppConfig.get_api_url()
+        }
+    
     def create_login_page(self):
         """Create the login page"""
         page = QWidget()
@@ -179,6 +293,20 @@ class AuthTab(QWidget):
         header_layout.addWidget(back_btn)
         header_layout.addStretch()
         layout.addLayout(header_layout)
+        
+        # Current API URL info
+        api_info_label = QLabel(f"Connecting to: {AppConfig.get_api_url()}")
+        api_info_label.setStyleSheet("""
+            QLabel {
+                color: #7f8c8d;
+                font-size: 12px;
+                padding: 8px;
+                background-color: #ecf0f1;
+                border-radius: 4px;
+                border-left: 3px solid #3498db;
+            }
+        """)
+        layout.addWidget(api_info_label)
         
         # Login form
         login_group = QGroupBox("Login to Your Account")
@@ -274,6 +402,20 @@ class AuthTab(QWidget):
         header_layout.addWidget(back_btn)
         header_layout.addStretch()
         layout.addLayout(header_layout)
+        
+        # Current API URL info
+        api_info_label = QLabel(f"Connecting to: {AppConfig.get_api_url()}")
+        api_info_label.setStyleSheet("""
+            QLabel {
+                color: #7f8c8d;
+                font-size: 12px;
+                padding: 8px;
+                background-color: #ecf0f1;
+                border-radius: 4px;
+                border-left: 3px solid #27ae60;
+            }
+        """)
+        layout.addWidget(api_info_label)
         
         # Registration form
         register_group = QGroupBox("Create Your Account")

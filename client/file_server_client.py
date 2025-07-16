@@ -7,6 +7,9 @@ import threading
 from typing import Optional, List, Dict, Callable
 from collections import deque
 
+from config import AppConfig 
+
+
 class ReliableTransferProtocol:
     """Implements sliding window protocol for reliable data transfer"""
     
@@ -209,13 +212,20 @@ class ReliableTransferProtocol:
         finally:
             self.socket.settimeout(None)
 
-
+ 
 class FileServerClient:
     """Client for communicating with the file server"""
     
-    def __init__(self, host='localhost', port=8889):
-        self.host = host
-        self.port = port
+    def __init__(self, host: str = None, port: int = None):
+        # Use centralized config if no host/port provided
+        if host is None or port is None:
+            default_host, default_port = AppConfig.get_socket_config()
+            self.host = host or default_host
+            self.port = port or default_port
+        else:
+            self.host = host
+            self.port = port
+            
         self.socket = None
         self.authenticated = False
         self.username = None
