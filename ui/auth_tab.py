@@ -80,11 +80,11 @@ class AuthTab(QWidget):
         
         register_layout.addRow(reg_button_layout)
         
-        # # Registration progress bar
-        # self.reg_progress = QProgressBar()
-        # self.reg_progress.setRange(0, 100)
-        # self.reg_progress.hide()
-        # register_layout.addRow("Progress:", self.reg_progress)
+        # Registration progress bar
+        self.reg_progress = QProgressBar()
+        self.reg_progress.setRange(0, 100)
+        self.reg_progress.hide()
+        register_layout.addRow("Progress:", self.reg_progress)
         
         parent_layout.addWidget(register_group)
     
@@ -117,22 +117,22 @@ class AuthTab(QWidget):
         
         login_layout.addRow(login_button_layout)
         
-        # # Login progress bar
-        # self.login_progress = QProgressBar()
-        # self.login_progress.setRange(0, 100)
-        # self.login_progress.hide()
-        # self.login_progress.setStyleSheet("""
-        #     QProgressBar {
-        #         border: 2px solid grey;
-        #         border-radius: 5px;
-        #         text-align: center;
-        #     }
-        #     QProgressBar::chunk {
-        #         background-color: #4CAF50;
-        #         width: 20px;
-        #     }
-        # """)
-        # login_layout.addRow("Authenticating:", self.login_progress)
+        # Login progress bar
+        self.login_progress = QProgressBar()
+        self.login_progress.setRange(0, 100)
+        self.login_progress.hide()
+        self.login_progress.setStyleSheet("""
+            QProgressBar {
+                border: 2px solid grey;
+                border-radius: 5px;
+                text-align: center;
+            }
+            QProgressBar::chunk {
+                background-color: #4CAF50;
+                width: 20px;
+            }
+        """)
+        login_layout.addRow("Authenticating:", self.login_progress)
         
         parent_layout.addWidget(login_group)
     
