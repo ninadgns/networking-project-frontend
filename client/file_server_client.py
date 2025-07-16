@@ -16,6 +16,21 @@ class FileServerClient:
         self.authenticated = False
         self.username = None
         
+        self.window_size = 10
+        self.chunk_size = 8192
+        self.timeout = 5.0
+        self.max_retries = 3
+
+        
+        self.window_base = 0
+        self.next_seq_num = 0
+        self.window = {}  # seq_num -> (data, timestamp, retry_count)
+        self.ack_received = threading.Event()
+        self.upload_complete = threading.Event()
+        self.error_occurred = threading.Event()
+        self.error_message = ""
+
+        
     
     def connect(self) -> bool:
         """Connect to the server"""
