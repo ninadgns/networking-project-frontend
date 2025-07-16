@@ -7,7 +7,7 @@ import os
 import time
 from PyQt5.QtWidgets import QApplication, QMainWindow, QTabWidget, QVBoxLayout, QWidget, QMessageBox, QFileDialog
 from PyQt5.QtGui import QFont
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import QTimer, pyqtSignal
 
 from client.file_server_client import FileServerClient
 from auth.auth_service import AuthService
@@ -29,10 +29,13 @@ class FileTransferApp(QMainWindow):
         self.init_ui()
         self.connect_signals()
         
+        # Check for saved session on startup
+        QTimer.singleShot(500, self.check_saved_session)
+        
     def init_ui(self):
         """Initialize the user interface"""
         self.setWindowTitle("File Transfer Client")
-        self.setGeometry(100, 100, 1000, 750)
+        self.setGeometry(50, 50, 1000, 750)
         self.setStyleSheet(APP_STYLES)
         
         # Create central widget and main layout
@@ -59,6 +62,62 @@ class FileTransferApp(QMainWindow):
         self.tabs.setTabEnabled(1, False)  # Connection
         self.tabs.setTabEnabled(2, False)  # Files
         
+    def check_saved_session(self):
+        """Check for saved session and auto-login if valid"""
+        self.logs_tab.log_info("Checking for saved authentication session...")
+        
+        success, message = self.auth_service.load_saved_session()
+        
+        if success:
+            self.logs_tab.log_info(f"Found valid saved session: {message}")
+            # Update UI to reflect authenticated state
+            self.auth_tab.update_auth_status(True, self.auth_service.get_current_user())
+            self.connection_tab.set_token_display(self.auth_service.get_token())
+            self.tabs.setTabEnabled(1, True)  # Enable connection tab
+            
+            # Auto-connect to socket server
+            QTimer.singleShot(200, self.auto_connect_to_server)
+        else:
+            self.logs_tab.log_info(f"No valid saved session: {message}")
+    
+    def auto_connect_to_server(self):
+        """Auto-connect to server with saved credentials"""
+        self.logs_tab.log_info("Auto-connecting to socket server...")
+        
+        # Use default connection details from connection tab
+        host, port = self.connection_tab.get_connection_details()
+        self.client.host = host
+        self.client.port = port
+        
+        if self.client.connect():
+            success, message = self.client.authenticate(self.auth_service.get_token())
+            
+            if success:
+                self.connection_tab.update_connection_status(True, "Connected & Authenticated")
+                self.tabs.setTabEnabled(2, True)  # Enable files tab
+                self.tabs.setCurrentIndex(2)  # Switch to files tab
+                self.logs_tab.log_connection(host, port, True)
+                self.logs_tab.log_info("Auto-connection successful - switched to Files tab")
+                
+                # Show welcome message
+                QTimer.singleShot(1000, lambda: QMessageBox.information(
+                    self, "Welcome Back!", 
+                    f"Welcome back!\n\nAuto-logged in as: {self.auth_service.get_current_user()}\nConnected to server successfully."
+                ))
+            else:
+                self.connection_tab.update_connection_status(False, "Authentication failed")
+                self.logs_tab.log_error(f"Auto-connection authentication failed: {message}")
+                # Stay on connection tab for manual retry
+                self.tabs.setCurrentIndex(1)
+                QMessageBox.warning(self, "Auto-Connection Failed", 
+                                  f"Authentication with socket server failed:\n{message}\n\nPlease try connecting manually.")
+        else:
+            self.logs_tab.log_error("Auto-connection to socket server failed")
+            # Stay on connection tab for manual retry
+            self.tabs.setCurrentIndex(1)
+            QMessageBox.warning(self, "Auto-Connection Failed", 
+                              "Failed to connect to socket server.\n\nPlease check server status and try connecting manually.")
+        
     def connect_signals(self):
         """Connect signals from UI components"""
         # Auth tab signals
@@ -67,7 +126,8 @@ class FileTransferApp(QMainWindow):
         self.auth_tab.logout_requested.connect(self.handle_logout)
         
         # Connection tab signals
-        self.connection_tab.connect_btn.clicked.connect(self.handle_connection)
+        self.connection_tab.connection_requested.connect(self.handle_connection_request)
+        self.connection_tab.disconnection_requested.connect(self.handle_disconnection_request)
         
         # Files tab signals
         self.files_tab.upload_requested.connect(self.handle_file_upload)
@@ -76,7 +136,20 @@ class FileTransferApp(QMainWindow):
         
         # Logs tab signals
         self.logs_tab.export_logs_requested.connect(self.handle_export_logs)
-    
+        
+        # Tab change signal - auto-refresh files when switching to files tab
+        self.tabs.currentChanged.connect(self.on_tab_changed)
+
+    def on_tab_changed(self, index):
+        """Handle tab change - auto-refresh files list when files tab is activated"""
+        # Check if we switched to files tab (index 2) and we're connected
+        if index == 2:  # Files tab index
+            if (self.client.socket and self.client.authenticated and 
+                self.auth_service.is_authenticated()):
+                # Always refresh files when tab is activated, regardless of loading state
+                self.logs_tab.log_info("Auto-refreshing files list on tab activation")
+                self.handle_files_refresh()
+
     def handle_registration(self, username: str, email: str, password: str, confirm_password: str):
         """Handle user registration with loading animation"""
         # Validation
@@ -118,6 +191,7 @@ class FileTransferApp(QMainWindow):
                                   f"Account created successfully!\n\nUsername: {username}\nEmail: {email}")
             self.auth_tab.clear_registration_fields()
             self.auth_tab.set_login_email(email)
+            
         else:
             QMessageBox.critical(self, "Registration Failed", message)
     
@@ -172,21 +246,14 @@ class FileTransferApp(QMainWindow):
         self.tabs.setCurrentIndex(0)
         QMessageBox.information(self, "Logout", "You have been logged out successfully")
     
-    def handle_connection(self):
-        """Handle socket server connection/disconnection"""
-        if not self.client.socket:
-            self.connect_to_server()
-        else:
-            self.disconnect_from_server()
-    
-    def connect_to_server(self):
-        """Connect to the socket server"""
+    def handle_connection_request(self, host: str, port: int):
+        """Handle connection request from connection tab"""
         if not self.auth_service.is_authenticated():
+            self.connection_tab.set_connecting_state(False)
             self.logs_tab.log_warning("Connection attempt without authentication")
             QMessageBox.warning(self, "Connection", "Please login first to get authentication token")
             return
         
-        host, port = self.connection_tab.get_connection_details()
         self.client.host = host
         self.client.port = port
         
@@ -198,6 +265,7 @@ class FileTransferApp(QMainWindow):
             if success:
                 self.connection_tab.update_connection_status(True, "Connected & Authenticated")
                 self.tabs.setTabEnabled(2, True)  # Enable files tab
+                self.tabs.setCurrentIndex(2)  # Switch to files tab
                 self.logs_tab.log_connection(host, port, True)
                 QMessageBox.information(self, "Success", "Connected and authenticated successfully")
             else:
@@ -207,15 +275,18 @@ class FileTransferApp(QMainWindow):
                 QMessageBox.critical(self, "Authentication Error", 
                                    f"Socket server authentication failed:\n{message}")
         else:
+            self.connection_tab.update_connection_status(False, "Connection failed")
             self.logs_tab.log_connection(host, port, False)
             QMessageBox.critical(self, "Connection Error", "Failed to connect to socket server")
-    
-    def disconnect_from_server(self):
-        """Disconnect from the socket server"""
+
+    def handle_disconnection_request(self):
+        """Handle disconnection request from connection tab"""
         self.logs_tab.log_info("Disconnecting from server")
         self.client.disconnect()
-        self.connection_tab.update_connection_status(False)
+        self.connection_tab.update_connection_status(False, "Disconnected")
         self.tabs.setTabEnabled(2, False)  # Disable files tab
+        self.tabs.setCurrentIndex(1)  # Stay on connection tab
+        QMessageBox.information(self, "Disconnected", "Disconnected from server successfully")
     
     def handle_file_upload(self, file_path: str):
         """Handle file upload"""
