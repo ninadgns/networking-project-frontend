@@ -10,7 +10,8 @@ from collections import deque
 class ReliableTransferProtocol:
     """Implements sliding window protocol for reliable data transfer"""
     
-    def __init__(self, socket_obj, window_size=8, timeout=5.0, chunk_size=8192):
+    def __init__(self, socket_obj: socket.socket
+        , window_size=8, timeout=5.0, chunk_size=8192):
         self.socket = socket_obj
         self.window_size = window_size
         self.timeout = timeout
@@ -24,6 +25,7 @@ class ReliableTransferProtocol:
         
     def send_data_reliable(self, data: bytes, progress_callback: Optional[Callable[[int], None]] = None):
         """Send data using sliding window protocol"""
+        print(f"Sending data of size {len(data)} bytes with chunk size {self.chunk_size} and window size {self.window_size}")
         total_size = len(data)
         sent_size = 0
         chunks = []
@@ -35,17 +37,24 @@ class ReliableTransferProtocol:
         
         total_chunks = len(chunks)
         self.sequence_number = 0
+        self.ack_received.clear()
+        self.retransmit_timer.clear()
+        
+        print(f"Total chunks to send: {total_chunks}")
         
         # Sliding window implementation
         base = 0  # Base of the window
         next_seq = 0  # Next sequence number to send
         
         while base < total_chunks:
+            print(f"Window base: {base}, next sequence: {next_seq}")
             # Send packets within the window
             while next_seq < min(base + self.window_size, total_chunks):
                 if next_seq not in self.ack_received:
+                    print(f"Sending chunk {next_seq} of size {len(chunks[next_seq])}")
                     self._send_data_packet(next_seq, chunks[next_seq])
                     self.retransmit_timer[next_seq] = time.time()
+                    print(f"Packet {next_seq} sent, waiting for ACK")
                 next_seq += 1
             
             # Wait for ACKs
@@ -89,8 +98,10 @@ class ReliableTransferProtocol:
         received_chunks = {}
         expected_seq = 0
         total_received = 0
+        self.ack_received.clear()
+        self.retransmit_timer.clear()
         
-        while total_received < expected_size:
+        while total_received <= expected_size:
             try:
                 packet = self._receive_data_packet()
                 if packet:
@@ -169,6 +180,7 @@ class ReliableTransferProtocol:
             length = len(json_data)
             self.socket.sendall(struct.pack('!I', length))
             self.socket.sendall(json_data)
+            print(f"Sent packet: {packet}")
         except Exception as e:
             print(f"Failed to send packet: {e}")
     
@@ -242,7 +254,7 @@ class FileServerClient:
         try:
             filename = os.path.basename(file_path)
             file_size = os.path.getsize(file_path)
-            total_chunks = (file_size + self.chunk_size - 1) // self.chunk_size
+            # total_chunks = (file_size + self.chunk_size - 1) // self.chunk_size
             
             # Send upload request
             request = {
@@ -252,11 +264,15 @@ class FileServerClient:
                 "reliable_transfer": True  # Indicate we want reliable transfer
             }
             self.send_message(request)
+            # sleep 100ms 
+            time.sleep(0.1)
             
             response = self.receive_message()
+            
             if not response or response.get('status') != 'ready_for_upload':
                 return False, f"Server not ready: {response.get('error', 'Unknown error') if response else 'No response'}"
             
+            time.sleep(0.1)
             # Read file data
             with open(file_path, 'rb') as f:
                 file_data = f.read()
@@ -438,6 +454,7 @@ class FileServerClient:
     
     def send_message(self, message: dict):
         """Send a JSON message with length prefix"""
+        print(f"Sending message: {message}")
         json_data = json.dumps(message).encode('utf-8')
         length = len(json_data)
         self.socket.sendall(struct.pack('!I', length))
@@ -459,6 +476,7 @@ class FileServerClient:
                     return None
                 message_data += chunk
             
+            print(f"Received message: {message_data.decode('utf-8')}")
             return json.loads(message_data.decode('utf-8'))
         except Exception as e:
             print(f"Failed to receive message: {e}")
