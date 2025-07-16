@@ -277,7 +277,10 @@ class FilesTab(QWidget):
                     else:
                         size_str = f"{size / (1024 * 1024):.1f} MB"
                     
-                    display_text = f"{filename} - {size_str}"
+                    if size !=0:
+                        display_text = f"{filename} - {size_str}"
+                    else:
+                        display_text = filename
                 else:
                     # Fallback for unexpected data types
                     display_text = str(file_info)
