@@ -2,13 +2,8 @@ import socket
 import struct
 import json
 import os
-<<<<<<< Updated upstream
-import threading
-import time
-=======
 import time
 import threading
->>>>>>> Stashed changes
 from typing import Optional, List, Dict, Callable
 from collections import deque
 
@@ -212,26 +207,7 @@ class FileServerClient:
         self.socket = None
         self.authenticated = False
         self.username = None
-<<<<<<< Updated upstream
-        
-        self.window_size = 10
-        self.chunk_size = 8192
-        self.timeout = 5.0
-        self.max_retries = 3
-
-        
-        self.window_base = 0
-        self.next_seq_num = 0
-        self.window = {}  # seq_num -> (data, timestamp, retry_count)
-        self.ack_received = threading.Event()
-        self.upload_complete = threading.Event()
-        self.error_occurred = threading.Event()
-        self.error_message = ""
-
-        
-=======
         self.reliable_protocol = None
->>>>>>> Stashed changes
     
     def connect(self) -> bool:
         """Connect to the server"""
@@ -262,31 +238,18 @@ class FileServerClient:
             return False, f"Authentication error: {str(e)}"
     
     def upload_file(self, file_path: str, progress_callback: Optional[Callable[[int], None]] = None) -> tuple[bool, str]:
-<<<<<<< Updated upstream
-        """Upload a file to the server with sliding window flow control"""
-=======
         """Upload a file to the server using reliable transfer"""
->>>>>>> Stashed changes
         try:
             filename = os.path.basename(file_path)
             file_size = os.path.getsize(file_path)
             total_chunks = (file_size + self.chunk_size - 1) // self.chunk_size
             
-<<<<<<< Updated upstream
-            # Initial handshake
-=======
             # Send upload request
->>>>>>> Stashed changes
             request = {
                 "operation": "upload",
                 "filename": filename,
                 "file_size": file_size,
-<<<<<<< Updated upstream
-                "chunk_size": self.chunk_size,
-                "window_size": self.window_size
-=======
                 "reliable_transfer": True  # Indicate we want reliable transfer
->>>>>>> Stashed changes
             }
             self.send_message(request)
             
@@ -294,68 +257,12 @@ class FileServerClient:
             if not response or response.get('status') != 'ready_for_upload':
                 return False, f"Server not ready: {response.get('error', 'Unknown error') if response else 'No response'}"
             
-<<<<<<< Updated upstream
-            # Start ACK receiver thread
-            ack_thread = threading.Thread(target=self._ack_receiver, daemon=True)
-            ack_thread.start()
-            
-            # Start timeout handler thread
-            timeout_thread = threading.Thread(target=self._timeout_handler, daemon=True)
-            timeout_thread.start()
-            
-            # Read file and send chunks
-            with open(file_path, 'rb') as f:
-                sent_chunks = 0
-                
-                while sent_chunks < total_chunks and not self.error_occurred.is_set():
-                    # Send chunks within window
-                    while (self.next_seq_num < total_chunks and 
-                           self.next_seq_num - self.window_base < self.window_size and
-                           not self.error_occurred.is_set()):
-                        
-                        # Read chunk
-                        chunk_data = f.read(self.chunk_size)
-                        if not chunk_data:
-                            break
-                        
-                        # Create packet with sequence number and data
-                        packet = self._create_packet(self.next_seq_num, chunk_data)
-                        
-                        # Send packet
-                        self.socket.sendall(packet)
-                        
-                        # Store in window for potential retransmission
-                        self.window[self.next_seq_num] = (packet, time.time(), 0)
-                        self.next_seq_num += 1
-                        
-                        if progress_callback:
-                            progress = int((self.next_seq_num / total_chunks) * 100)
-                            progress_callback(progress)
-                    
-                    # Wait for ACKs or timeout
-                    if self.window:
-                        self.ack_received.wait(timeout=0.1)
-                        self.ack_received.clear()
-                
-                # Wait for all ACKs
-                while self.window and not self.error_occurred.is_set():
-                    self.ack_received.wait(timeout=0.1)
-                    self.ack_received.clear()
-                
-                if self.error_occurred.is_set():
-                    return False, self.error_message
-                
-                # Send end-of-file marker
-                eof_packet = self._create_packet(-1, b'')
-                self.socket.sendall(eof_packet)
-=======
             # Read file data
             with open(file_path, 'rb') as f:
                 file_data = f.read()
             
             # Use reliable transfer protocol
             self.reliable_protocol.send_data_reliable(file_data, progress_callback)
->>>>>>> Stashed changes
             
             # Wait for final response
             final_response = self.receive_message()
