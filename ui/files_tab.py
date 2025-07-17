@@ -183,6 +183,53 @@ class FileGridItem(QFrame):
                 parent.download_file_item(self.filename)
         super().mouseDoubleClickEvent(event)
     
+    def contextMenuEvent(self, event):
+        """Handle right-click context menu"""
+        if not self.is_placeholder:
+            from PyQt5.QtWidgets import QMenu, QAction
+            
+            context_menu = QMenu(self)
+            
+            # Download action
+            download_action = QAction("💾 Download", self)
+            download_action.triggered.connect(lambda: self.download_file_item())
+            context_menu.addAction(download_action)
+            
+            # Delete action
+            delete_action = QAction("🗑️ Delete", self)
+            delete_action.triggered.connect(lambda: self.delete_file_item(self.filename))
+            context_menu.addAction(delete_action)
+                        
+            context_menu.exec_(event.globalPos())
+    
+    def download_file_item(self):
+        """Trigger download for this file"""
+        parent = self.parent()
+        while parent and not hasattr(parent, 'download_file_item'):
+            parent = parent.parent()
+        if parent:
+            parent.download_file_item(self.filename)
+    
+    def delete_file_item(self, filename):
+        """Delete a specific file (called from context menu)"""
+        # Show confirmation dialog
+        from PyQt5.QtWidgets import QMessageBox
+        reply = QMessageBox.question(
+            self,
+            "Confirm Deletion",
+            f"Are you sure you want to delete '{filename}'?\n\nThis action cannot be undone.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+        
+        if reply == QMessageBox.Yes:
+            # Find parent FilesTab to emit delete signal
+            parent = self.parent()
+            while parent and not hasattr(parent, 'delete_requested'):
+                parent = parent.parent()
+            if parent:
+                parent.delete_requested.emit(filename)
+
     def toggle_selection(self):
         """Toggle selection state - only allow single selection"""
         # If this item is being selected, clear all other selections first
@@ -245,6 +292,7 @@ class FilesTab(QWidget):
     upload_requested = pyqtSignal(str)  # file_path
     download_requested = pyqtSignal(str, str)  # filename, save_path
     refresh_requested = pyqtSignal()
+    delete_requested = pyqtSignal(str)  # filename
     
     def __init__(self):
         super().__init__()
@@ -418,10 +466,38 @@ class FilesTab(QWidget):
         self.download_btn.setEnabled(False)
         header_layout.addWidget(self.download_btn)
 
+        # Add delete button
+        self.delete_btn = QPushButton("🗑️ Delete Selected")
+        self.delete_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #dc3545;
+                border: none;
+                border-radius: 8px;
+                padding: 10px 16px;
+                font-weight: 500;
+                color: white;
+            }
+            QPushButton:hover {
+                background-color: #c82333;
+            }
+            QPushButton:disabled {
+                background-color: #6c757d;
+                color: #dee2e6;
+            }
+        """)
+        self.delete_btn.clicked.connect(self.delete_selected_file)
+        self.delete_btn.setEnabled(False)
+        header_layout.addWidget(self.delete_btn)
+
         # Download spinner
         self.download_spinner = LoadingSpinner()
         self.download_spinner.hide()
         header_layout.addWidget(self.download_spinner)
+
+        # Delete spinner
+        self.delete_spinner = LoadingSpinner()
+        self.delete_spinner.hide()
+        header_layout.addWidget(self.delete_spinner)
 
         # Refresh spinner
         self.refresh_spinner = LoadingSpinner()
@@ -615,10 +691,32 @@ class FilesTab(QWidget):
         self.set_refresh_loading(True)
         self.refresh_requested.emit()
 
+    def delete_selected_file(self):
+        """Delete the selected file"""
+        selected_items = [item for item in self.file_items if item.is_selected]
+        
+        if selected_items:
+            filename = selected_items[0].filename
+            
+            # Show confirmation dialog
+            from PyQt5.QtWidgets import QMessageBox
+            reply = QMessageBox.question(
+                self,
+                "Confirm Deletion",
+                f"Are you sure you want to delete '{filename}'?\n\nThis action cannot be undone.",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No
+            )
+            
+            if reply == QMessageBox.Yes:
+                self.set_delete_loading(True)
+                self.delete_requested.emit(filename)
+
     def on_file_selection_changed(self):
         """Handle file selection change"""
         has_selection = any(item.is_selected for item in self.file_items)
         self.download_btn.setEnabled(has_selection)
+        self.delete_btn.setEnabled(has_selection)
 
     def _has_selected_file(self) -> bool:
         """Check if a file is selected for upload"""
@@ -732,6 +830,23 @@ class FilesTab(QWidget):
             self.refresh_btn.setEnabled(True)
             self.refresh_spinner.stop()
 
+    def set_delete_loading(self, loading=True):
+        """Set delete loading state"""
+        if loading:
+            self.delete_btn.setText("🗑️ Deleting...")
+            self.delete_btn.setEnabled(False)
+            self.refresh_btn.setEnabled(False)
+            self.download_btn.setEnabled(False)
+            self.delete_spinner.start()
+            self.operation_label.setText("🔄 Deleting file...")
+        else:
+            self.delete_btn.setText("🗑️ Delete Selected")
+            self.delete_btn.setEnabled(any(item.is_selected for item in self.file_items))
+            self.refresh_btn.setEnabled(True)
+            self.download_btn.setEnabled(any(item.is_selected for item in self.file_items))
+            self.delete_spinner.stop()
+            self.operation_label.setText("✅ Delete completed")
+
     def update_transfer_progress(self, progress):
         """Update transfer progress with single color"""
         self.transfer_progress.setValue(progress)
@@ -785,3 +900,21 @@ class FilesTab(QWidget):
             QTimer.singleShot(500, self.refresh_files)
         
         QMessageBox.information(self, "Success", message)
+
+    def handle_delete_success(self, message):
+        """Handle successful deletion"""
+        self.set_delete_loading(False)
+        
+        # Clear selection after successful delete
+        for item in self.file_items:
+            item.set_selected(False)
+        
+        # Auto-refresh files list after deletion
+        QTimer.singleShot(500, self.refresh_files)
+        
+        QMessageBox.information(self, "Success", message)
+
+    def handle_delete_error(self, error_message):
+        """Handle deletion errors"""
+        self.set_delete_loading(False)
+        QMessageBox.critical(self, "Delete Error", error_message)

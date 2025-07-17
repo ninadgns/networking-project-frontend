@@ -139,6 +139,7 @@ class FileTransferApp(QMainWindow):
         self.files_tab.upload_requested.connect(self.handle_file_upload)
         self.files_tab.download_requested.connect(self.handle_file_download)
         self.files_tab.refresh_requested.connect(self.handle_files_refresh)
+        self.files_tab.delete_requested.connect(self.handle_file_delete)  # New signal
         
         # Logs tab signals
         self.logs_tab.export_logs_requested.connect(self.handle_export_logs)
@@ -360,6 +361,30 @@ class FileTransferApp(QMainWindow):
             self.files_tab.set_refresh_loading(False)
             self.logs_tab.log_error(f"Files refresh failed: {message}")
             QMessageBox.critical(self, "Refresh Error", f"Failed to refresh files list:\n{message}")
+    
+    def handle_file_delete(self, filename: str):
+        """Handle file deletion"""
+        if not self.client.socket or not self.client.authenticated:
+            self.files_tab.set_delete_loading(False)
+            self.logs_tab.log_error("Delete attempt without connection")
+            QMessageBox.warning(self, "Delete Error", "Please connect to server first")
+            return
+        
+        self.logs_tab.log_info(f"Starting deletion: {filename}")
+        
+        # Perform deletion immediately (no threading needed for simple operations)
+        QTimer.singleShot(100, lambda: self._perform_file_delete(filename))
+    
+    def _perform_file_delete(self, filename: str):
+        """Perform the actual file deletion"""
+        success, message = self.client.delete_file(filename)
+        
+        if success:
+            self.files_tab.handle_delete_success(message)
+            self.logs_tab.log_file_operation("delete", filename, True, message)
+        else:
+            self.files_tab.handle_delete_error(message)
+            self.logs_tab.log_file_operation("delete", filename, False, message)
     
     def on_transfer_completed(self, success: bool, message: str):
         """Handle transfer completion"""

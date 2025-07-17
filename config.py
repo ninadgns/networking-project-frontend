@@ -8,12 +8,12 @@ class AppConfig:
     """Centralized application configuration"""
     
     # API Server Configuration
-    API_HOST = os.getenv('API_HOST', 'localhost')
+    API_HOST = os.getenv('API_HOST', '10.30.209.167')
     API_PORT = os.getenv('API_PORT', '8000')
     API_BASE_URL = f"http://{API_HOST}:{API_PORT}"
     
     # Socket Server Configuration  
-    SOCKET_HOST = os.getenv('SOCKET_HOST', 'localhost')
+    SOCKET_HOST = os.getenv('SOCKET_HOST', '10.30.209.167')
     SOCKET_PORT = os.getenv('SOCKET_PORT', '8889')
     
     # Application Configuration

@@ -462,6 +462,25 @@ class FileServerClient:
         except Exception as e:
             return False, [], f"List error: {str(e)}"
     
+    def delete_file(self, filename: str) -> tuple[bool, str]:
+        """Delete a file from the server"""
+        try:
+            request = {
+                "operation": "delete",
+                "filename": filename
+            }
+            self.send_message(request)
+            
+            response = self.receive_message()
+            if response and response.get('status') == 'success':
+                return True, response.get('message', f'File {filename} deleted successfully')
+            else:
+                error_msg = response.get('error', 'Delete failed') if response else 'No response'
+                return False, error_msg
+                
+        except Exception as e:
+            return False, f"Delete error: {str(e)}"
+    
     def send_message(self, message: dict):
         """Send a JSON message with length prefix"""
         print(f"Sending message: {message}")
