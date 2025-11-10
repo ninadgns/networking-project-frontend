@@ -275,14 +275,14 @@ class FileServerClient:
             }
             self.send_message(request)
             # sleep 100ms 
-            time.sleep(0.1)
+            time.sleep(0.01)
             
             response = self.receive_message()
             
             if not response or response.get('status') != 'ready_for_upload':
                 return False, f"Server not ready: {response.get('error', 'Unknown error') if response else 'No response'}"
             
-            time.sleep(0.1)
+            time.sleep(0.01)
             # Read file data
             with open(file_path, 'rb') as f:
                 file_data = f.read()
@@ -385,7 +385,7 @@ class FileServerClient:
                         self.error_occurred.set()
                         return
             
-            time.sleep(0.1)
+            time.sleep(0.01)
 
     
     def download_file(self, filename: str, save_path: str, progress_callback: Optional[Callable[[int], None]] = None) -> tuple[bool, str]:
